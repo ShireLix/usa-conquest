@@ -1,0 +1,790 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b1f3a" />
+  <title>USA Conquest — Honfoglaló-style Quiz Battle</title>
+  <link rel="stylesheet" href="./public/style.css" />
+  <style>
+    .count-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; margin-bottom: 12px; }
+    .count-btn {
+      min-height: 44px; border-radius: 10px; border: 2px solid var(--line);
+      background: #fff; color: var(--navy); font-weight: 800; font-size: 1rem;
+    }
+    .count-btn.selected { background: var(--navy); border-color: var(--navy); color: #fff; }
+    .player-setup-list { display: grid; gap: 8px; margin-bottom: 14px; }
+    .player-setup-row { display: grid; grid-template-columns: 32px 1fr 104px; gap: 8px; align-items: center; }
+    .select-input {
+      min-height: 48px; padding: 8px 10px; border-radius: 12px;
+      border: 2px solid var(--line); background: #fff; color: var(--ink); font-weight: 700;
+    }
+    .gh-note {
+      margin-top: 12px; font-size: .8rem; color: var(--muted); text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <!-- ============================== HOME ============================== -->
+  <section id="screen-home" class="screen">
+    <div class="home-card">
+      <div class="crest" aria-hidden="true">★</div>
+      <h1 class="brand">USA Conquest</h1>
+      <p class="tagline">A Honfoglaló-style battle for the 50 states · 1–5 players · Software Testing Edition</p>
+
+      <span class="field-label">Number of leaders (1 to 5 max)</span>
+      <div class="count-grid" id="count-grid">
+        <button type="button" class="count-btn" data-n="1">1</button>
+        <button type="button" class="count-btn" data-n="2">2</button>
+        <button type="button" class="count-btn" data-n="3">3</button>
+        <button type="button" class="count-btn" data-n="4">4</button>
+        <button type="button" class="count-btn selected" data-n="5">5</button>
+      </div>
+
+      <span class="field-label">Leaders (Human Pass-and-Play or AI Bot)</span>
+      <div class="player-setup-list" id="player-setup-list"></div>
+
+      <button id="btn-start" class="btn btn-primary" style="width:100%">⚔ Start campaign</button>
+
+      <details class="rules">
+        <summary>How to play</summary>
+        <ol>
+          <li><b>Castles</b> — each leader places a 3-tower castle on a free state.</li>
+          <li><b>Expansion</b> — everyone answers the same question. Correct answers ranked by speed pick <b>3 / 2 / 1</b> neighbouring states.</li>
+          <li><b>Battles</b> — attack a neighbouring enemy state. Attacker and defender answer; the correct <b>and faster</b> answer wins. A castle falls after 3 hits and the attacker takes the whole empire.</li>
+        </ol>
+        <p>Questions are 4-option or typed (Software Testing deck, no numeric/year questions).</p>
+      </details>
+
+      <p class="gh-note">Static GitHub Pages edition (1–5 players + AI bots). For multi-device rooms, deploy <code>server.js</code> on Render.com.</p>
+    </div>
+  </section>
+
+  <!-- ============================== GAME ============================== -->
+  <section id="screen-game" class="screen hidden">
+    <header class="topbar">
+      <div class="topbar-brand"><span class="star">★</span> USA Conquest</div>
+      <div class="topbar-phase">
+        <span id="phase-pill" class="phase-pill">Castles</span>
+        <span id="phase-sub" class="phase-sub"></span>
+      </div>
+      <div class="topbar-right">
+        <span id="deck-counter" class="deck-counter">Q 0/56</span>
+        <button id="btn-sound" class="icon-btn" aria-label="Toggle sound">🔊</button>
+        <button id="btn-menu" class="icon-btn" aria-label="Back to menu" title="New game">↻</button>
+      </div>
+    </header>
+
+    <div id="players-bar" class="players-bar"></div>
+
+    <div class="game-layout">
+      <main class="map-card">
+        <div id="action-bar" class="action-bar">
+          <div id="action-text" class="action-text">Loading…</div>
+          <div class="action-timer"><div id="action-timer-fill"></div></div>
+        </div>
+        <div id="map" class="map" role="grid" aria-label="Map of the 50 U.S. states"></div>
+        <div id="confirm-bar" class="confirm-bar hidden">
+          <span id="confirm-text"></span>
+          <button id="btn-confirm" class="btn btn-primary btn-sm">Confirm</button>
+        </div>
+        <div id="state-info" class="state-info">Tap a state to inspect it.</div>
+      </main>
+
+      <aside class="side-card">
+        <h3 class="side-title">Campaign log</h3>
+        <ul id="log" class="log"></ul>
+      </aside>
+    </div>
+  </section>
+
+  <!-- ============================== HANDOFF OVERLAY (MULTI-HUMAN) ============================== -->
+  <div id="overlay-handoff" class="overlay hidden">
+    <div class="q-card" style="text-align:center;">
+      <p class="eyebrow">Pass &amp; Play</p>
+      <h2 id="handoff-title" style="color:var(--navy);margin:6px 0;">Pass device to Player 1</h2>
+      <p class="muted" style="margin:0 0 16px;">Other players: look away so answers stay secret!</p>
+      <button id="btn-handoff-ready" class="btn btn-primary" style="width:100%;">I'm ready — show question</button>
+    </div>
+  </div>
+
+  <!-- ============================== QUESTION OVERLAY ============================== -->
+  <div id="overlay-question" class="overlay hidden">
+    <div class="q-card">
+      <div class="q-head">
+        <span id="q-category" class="chip"></span>
+        <span id="q-context" class="q-context"></span>
+        <span id="q-timer" class="q-timer">20</span>
+      </div>
+      <div class="q-timebar"><div id="q-timebar-fill"></div></div>
+      <h2 id="q-text" class="q-text"></h2>
+
+      <div id="q-options" class="q-options"></div>
+
+      <form id="q-text-form" class="q-text-form hidden" autocomplete="off">
+        <input id="q-text-input" class="input" maxlength="60" placeholder="Type your answer…" autocomplete="off" autocapitalize="off" spellcheck="false" />
+        <button type="submit" class="btn btn-primary">Submit</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- ============================== REVEAL OVERLAY ============================== -->
+  <div id="overlay-reveal" class="overlay hidden">
+    <div class="q-card">
+      <div class="q-head">
+        <span id="r-category" class="chip"></span>
+        <span class="q-context">Results</span>
+      </div>
+      <p id="r-question" class="r-question"></p>
+      <div class="r-answer">Correct answer: <b id="r-correct"></b></div>
+      <ol id="r-ranking" class="r-ranking"></ol>
+      <div id="r-outcome" class="r-outcome"></div>
+      <button id="btn-reveal-next" class="btn btn-primary" style="width:100%;margin-top:12px;">Continue</button>
+    </div>
+  </div>
+
+  <!-- ============================== GAME OVER OVERLAY ============================== -->
+  <div id="overlay-over" class="overlay hidden">
+    <div class="q-card over-card">
+      <div class="crest big" aria-hidden="true">🏆</div>
+      <h2 id="over-title">Campaign complete</h2>
+      <ol id="over-list" class="over-list"></ol>
+      <button id="btn-again" class="btn btn-primary">Play again</button>
+      <button id="btn-exit" class="btn btn-link">Back to setup</button>
+    </div>
+  </div>
+
+  <script src="./public/states.js"></script>
+  <script>
+    (() => {
+      "use strict";
+      const $ = (id) => document.getElementById(id);
+      const STATES = window.USA_MAP.STATES;
+      const BY_ID = Object.fromEntries(STATES.map((s) => [s.id, s]));
+      const coarse = window.matchMedia("(pointer: coarse)").matches;
+
+      /* ---------------- 56 Software Testing Questions (40 DOCX + 16 Extra) ---------------- */
+      const QUESTIONS = [
+        { id: 1, type: "choice", category: "Types of Testing", q: "What is software testing?", options: ["The process of evaluating software to identify defects and verify that it meets requirements", "The process of writing new source code for an application", "The process of installing software on users' computers", "The process of designing the user interface of an application"], answer: 0 },
+        { id: 2, type: "choice", category: "Types of Testing", q: "What is the main purpose of software testing?", options: ["To ensure software quality, reliability and correct functionality", "To make the software run on more devices", "To increase the size of the codebase", "To replace developers with automated tools"], answer: 0 },
+        { id: 3, type: "text", category: "Types of Testing", q: "Which type of testing checks individual components or functions of a software application? (2 words)", accept: ["unit testing", "unit test", "unit tests", "unit"], display: "Unit testing" },
+        { id: 4, type: "text", category: "Types of Testing", q: "Which type of testing checks whether different software components work correctly together? (2 words)", accept: ["integration testing", "integration test", "integration tests", "integration"], display: "Integration testing" },
+        { id: 5, type: "text", category: "Types of Testing", q: "Which type of testing re-checks existing functionality after changes to make sure it still works? (2 words)", accept: ["regression testing", "regression test", "regression tests", "regression"], display: "Regression testing" },
+        { id: 6, type: "choice", category: "Types of Testing", q: "What is a software component?", options: ["An individual part or module of a software system", "A complete list of all software requirements", "A physical part of the computer, such as the CPU", "A report that describes a defect"], answer: 0 },
+        { id: 7, type: "choice", category: "Types of Testing", q: "Which testing level focuses on individual functions or modules?", options: ["Unit testing", "Integration testing", "Regression testing", "Acceptance testing"], answer: 0 },
+        { id: 8, type: "choice", category: "Types of Testing", q: "Which testing level checks communication between software components?", options: ["Integration testing", "Unit testing", "Negative testing", "Positive testing"], answer: 0 },
+        { id: 9, type: "choice", category: "Types of Testing", q: "When should regression testing be performed?", options: ["After software updates, modifications or bug fixes", "Only before any code is written", "Only once, when the project starts", "Only when a customer complains"], answer: 0 },
+        { id: 10, type: "text", category: "Types of Testing", q: "What do we call an error or flaw that causes software to behave unexpectedly or incorrectly? (starts with D)", accept: ["defect", "software defect", "a defect", "bug", "software bug"], display: "Defect (bug)" },
+        { id: 11, type: "choice", category: "Types of Testing", q: "What is the difference between unit testing and integration testing?", options: ["Unit testing checks individual components, integration testing checks how components work together", "Unit testing checks how components work together, integration testing checks individual components", "Unit testing is done by end users, integration testing by developers", "There is no difference, they are the same thing"], answer: 0 },
+        { id: 12, type: "choice", category: "Types of Testing", q: "Which of these is an example of a UNIT test?", options: ["Checking whether a calculation function returns the correct result", "Checking whether a shopping cart communicates correctly with a payment system", "Asking users whether they like the colors of the app", "Measuring the speed of the office internet connection"], answer: 0 },
+        { id: 13, type: "choice", category: "Types of Testing", q: "Which of these is an example of an INTEGRATION test?", options: ["Checking whether an online shopping cart communicates correctly with a payment system", "Checking whether a calculation function returns the correct result", "Checking the spelling in the user manual", "Restarting the computer before testing"], answer: 0 },
+        { id: 14, type: "choice", category: "Types of Testing", q: "Why is regression testing important?", options: ["It helps prevent previously working features from breaking after changes", "It makes the program run faster", "It removes the need for unit testing", "It automatically writes new features"], answer: 0 },
+        { id: 15, type: "choice", category: "Types of Testing", q: "Can software testing prove that an application is completely error-free?", options: ["No – testing finds defects but cannot guarantee that all of them were found", "Yes, if every test passes", "Yes, but only with automated tests", "Yes, after one round of regression testing"], answer: 0 },
+        { id: 16, type: "text", category: "Test Cases", q: "What do we call a documented set of conditions, inputs and steps used to verify a specific software function? (2 words)", accept: ["test case", "testcase", "a test case", "test cases"], display: "Test case" },
+        { id: 17, type: "choice", category: "Test Cases", q: "What are the main elements of a test case?", options: ["Test steps, input data, expected results and actual results", "Title, author, price and publisher", "Screenshots, passwords and server names", "Developer names, salaries and deadlines"], answer: 0 },
+        { id: 18, type: "text", category: "Test Cases", q: "What do we call the data entered into a system during testing? (2 words)", accept: ["test data", "testing data", "input data"], display: "Test data" },
+        { id: 19, type: "text", category: "Test Cases", q: "What do we call the result that SHOULD occur according to the requirements? (2 words)", accept: ["expected result", "expected results", "expected outcome"], display: "Expected result" },
+        { id: 20, type: "text", category: "Test Cases", q: "What do we call the result that the software ACTUALLY produced while executing a test? (2 words)", accept: ["actual result", "actual results", "actual outcome"], display: "Actual result" },
+        { id: 21, type: "choice", category: "Test Cases", q: "When does a test case fail?", options: ["When the actual result does not match the expected result", "When the actual result matches the expected result", "When the tester takes a screenshot", "When the test takes longer than one minute"], answer: 0 },
+        { id: 22, type: "text", category: "Test Cases", q: "Which one-word status in a test report means the software produced the expected result?", accept: ["pass", "passed"], display: "PASS" },
+        { id: 23, type: "text", category: "Test Cases", q: "Which one-word status in a test report means the software did NOT produce the expected result?", accept: ["fail", "failed"], display: "FAIL" },
+        { id: 24, type: "choice", category: "Test Cases", q: "What is positive testing?", options: ["Testing software with valid and expected input data", "Testing software with invalid or unexpected input data", "Testing only the features that users like", "Testing with a positive attitude only"], answer: 0 },
+        { id: 25, type: "text", category: "Test Cases", q: "Testing software with invalid or unexpected input data is called ______ testing.", accept: ["negative", "negative testing"], display: "Negative testing" },
+        { id: 26, type: "choice", category: "Test Cases", q: "Which is a POSITIVE test case for a login form?", options: ["Entering a valid username and password", "Entering an incorrect password", "Leaving the username field empty", "Typing random symbols into the password field"], answer: 0 },
+        { id: 27, type: "choice", category: "Test Cases", q: "Which is a NEGATIVE test case for a login form?", options: ["Entering an incorrect password or leaving a required field empty", "Entering a valid username and password", "Logging out after a successful login", "Changing the screen brightness"], answer: 0 },
+        { id: 28, type: "choice", category: "Test Cases", q: "What should a login system do after receiving invalid credentials?", options: ["Reject the login attempt and display an appropriate error message", "Let the user in anyway", "Delete the user's account immediately", "Restart the whole server"], answer: 0 },
+        { id: 29, type: "text", category: "Bug Reports", q: "What do we call a document that describes a defect identified during software testing? (2 words)", accept: ["bug report", "defect report", "bug reports", "a bug report"], display: "Bug report" },
+        { id: 30, type: "choice", category: "Bug Reports", q: "What is the purpose of a bug report?", options: ["To give developers enough information to understand and reproduce a defect", "To blame the developer who wrote the code", "To advertise the software to customers", "To list every feature of the application"], answer: 0 },
+        { id: 31, type: "choice", category: "Bug Reports", q: "What information should a bug report contain?", options: ["Title, description, reproduction steps, expected result, actual result and severity", "Only the tester's name and the date", "The full source code of the application", "The price and the release date of the software"], answer: 0 },
+        { id: 32, type: "text", category: "Bug Reports", q: "Repeating the actions that cause the same defect to occur is called ______ a bug. (starts with R)", accept: ["reproducing", "reproduce", "reproducing a bug", "replicating", "replicate"], display: "Reproducing" },
+        { id: 33, type: "text", category: "Bug Reports", q: "What do we call a captured image of the application's screen? (1 word)", accept: ["screenshot", "screen shot", "screenshots", "screen capture", "screencap"], display: "Screenshot" },
+        { id: 34, type: "choice", category: "Bug Reports", q: "Why should testers attach screenshots to bug reports?", options: ["To provide visual evidence and help developers understand the problem", "To make the report look more colorful", "Because screenshots fix the bug automatically", "To increase the file size of the report"], answer: 0 },
+        { id: 35, type: "text", category: "Bug Reports", q: "Which bug attribute describes the TECHNICAL IMPACT of a defect on the system? (1 word, starts with S)", accept: ["severity", "bug severity"], display: "Severity" },
+        { id: 36, type: "text", category: "Bug Reports", q: "Which bug attribute describes HOW URGENTLY a defect should be fixed? (1 word, starts with P)", accept: ["priority", "bug priority"], display: "Priority" },
+        { id: 37, type: "choice", category: "Bug Reports", q: "What is a critical defect?", options: ["A defect that causes a major failure or makes an essential function unavailable", "A small spelling mistake on the About page", "A defect that has already been fixed", "A new feature request from a customer"], answer: 0 },
+        { id: 38, type: "choice", category: "Bug Reports", q: "What is the difference between bug severity and bug priority?", options: ["Severity describes the impact of a defect; priority describes the urgency of fixing it", "Severity describes the urgency of fixing it; priority describes the impact", "They mean exactly the same thing", "Severity is set by users, priority is set by computers"], answer: 0 },
+        { id: 39, type: "text", category: "Bug Reports", q: "What do we call a software tool used to record, assign, monitor and manage defects? (3 words)", accept: ["bug tracking system", "bug tracker", "bug tracking tool", "bug tracking software", "defect tracking system", "issue tracker", "issue tracking system", "bug tracking"], display: "Bug tracking system" },
+        { id: 40, type: "choice", category: "Bug Reports", q: "What does CLOSED mean in a bug tracking system?", options: ["The issue has been resolved, verified and formally closed", "The issue has just been reported", "The developer refused to look at the issue", "The issue is waiting for more information"], answer: 0 },
+        { id: 41, type: "text", category: "Extra", q: "Testing done by end users to confirm the software meets their needs is called ______ testing. (starts with A)", accept: ["acceptance", "acceptance testing", "user acceptance", "user acceptance testing", "uat"], display: "Acceptance testing" },
+        { id: 42, type: "choice", category: "Extra", q: "What is system testing?", options: ["Testing the complete, integrated system against its requirements", "Testing one single function in isolation", "Testing only the database tables", "Testing the computer's hardware parts"], answer: 0 },
+        { id: 43, type: "text", category: "Extra", q: "Testing WITHOUT knowing the internal code is called ______-box testing. (a color)", accept: ["black", "black box", "black-box", "blackbox", "black box testing"], display: "Black-box testing" },
+        { id: 44, type: "text", category: "Extra", q: "Testing based on knowledge of the internal code structure is called ______-box testing. (a color)", accept: ["white", "white box", "white-box", "whitebox", "white box testing", "glass box", "clear box"], display: "White-box testing" },
+        { id: 45, type: "choice", category: "Extra", q: "What is automated testing?", options: ["Using software tools and scripts to execute tests automatically", "Testing that is done only on cars", "Testing performed by hand without any tools", "Letting users find bugs after the release"], answer: 0 },
+        { id: 46, type: "choice", category: "Extra", q: "What is manual testing?", options: ["Testing performed by a person without automation scripts", "Reading the user manual instead of testing", "Testing performed only by robots", "Testing that never uses test cases"], answer: 0 },
+        { id: 47, type: "text", category: "Extra", q: "What is the common 3-letter word for a software defect (famously linked to a moth found in a computer)?", accept: ["bug", "a bug"], display: "Bug" },
+        { id: 48, type: "choice", category: "Extra", q: "Which bug status usually means the developer has corrected the defect but it is not verified yet?", options: ["Fixed", "New", "Open", "Duplicate"], answer: 0 },
+        { id: 49, type: "choice", category: "Extra", q: "What does DUPLICATE mean in a bug tracking system?", options: ["The same defect has already been reported", "The defect appears twice as often", "The bug report was printed twice", "Two developers fixed the bug together"], answer: 0 },
+        { id: 50, type: "text", category: "Extra", q: "A pre-release version tested by real users before the official launch is called the ______ version. (Greek letter)", accept: ["beta", "beta version", "beta release"], display: "Beta version" },
+        { id: 51, type: "choice", category: "Extra", q: "Who usually fixes the defects described in bug reports?", options: ["Developers", "End users", "The marketing team", "Customers"], answer: 0 },
+        { id: 52, type: "choice", category: "Extra", q: "What is a test plan?", options: ["A document describing the scope, approach, resources and schedule of testing", "A drawing of the office where testers work", "A list of all bugs that were closed", "The source code of the automated tests"], answer: 0 },
+        { id: 53, type: "text", category: "Extra", q: "Quick testing that checks the most important functions of a new build is called ______ testing. (starts with S)", accept: ["smoke", "smoke testing", "smoke test", "sanity", "sanity testing"], display: "Smoke testing" },
+        { id: 54, type: "choice", category: "Extra", q: "What is performance testing?", options: ["Testing how fast and stable the software is under a workload", "Testing how well the testers perform at work", "Testing the design of the logo", "Testing whether the code is commented"], answer: 0 },
+        { id: 55, type: "choice", category: "Extra", q: "What is usability testing?", options: ["Testing how easy and user-friendly the software is to use", "Testing whether the software can be reused in other projects", "Testing how much memory the software uses", "Testing the network cables"], answer: 0 },
+        { id: 56, type: "text", category: "Extra", q: "Which 3-letter bug status means a defect has just been reported and nobody has worked on it yet?", accept: ["new"], display: "NEW" }
+      ];
+
+      const COLORS = ["#c8102e", "#1d4ed8", "#15803d", "#d97706", "#7e22ce"];
+      const BOT_NAMES = ["Uncle Sam Bot", "Liberty Bot", "Eagle Bot", "Cowboy Bot", "Patriot Bot"];
+      const EXPANSION_PICKS = [3, 2, 1, 1, 1];
+      const MAX_EXPANSION_Q = 14;
+      const MAX_BATTLE_ROUNDS = 6;
+      const STATE_VALUE = 200;
+      const CASTLE_VALUE = 1000;
+      const DEFENSE_BONUS = 100;
+
+      let playerCount = 5;
+      const configs = [
+        { name: "Player 1", isBot: false },
+        { name: "Uncle Sam Bot", isBot: true },
+        { name: "Liberty Bot", isBot: true },
+        { name: "Eagle Bot", isBot: true },
+        { name: "Cowboy Bot", isBot: true }
+      ];
+
+      let sound = true;
+      let G = null;
+      let selected = null;
+      let qTimerId = null, qDeadline = 0, qDuration = 1, qStart = 0;
+
+      /* ---------------- Sound ---------------- */
+      let actx = null;
+      function beep(freqs, dur = 0.11, type = "triangle", vol = 0.08) {
+        if (!sound) return;
+        try {
+          actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+          const t = actx.currentTime;
+          freqs.forEach((f, i) => {
+            const o = actx.createOscillator(), gn = actx.createGain();
+            o.type = type; o.frequency.value = f;
+            gn.gain.setValueAtTime(vol, t + i * dur);
+            gn.gain.exponentialRampToValueAtTime(0.0001, t + (i + 1) * dur);
+            o.connect(gn); gn.connect(actx.destination);
+            o.start(t + i * dur); o.stop(t + (i + 1) * dur);
+          });
+        } catch (_) {}
+      }
+
+      /* ---------------- Helpers ---------------- */
+      const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+      const shuffle = (arr) => {
+        const a = arr.slice();
+        for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+        return a;
+      };
+      const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+      const normalize = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim().replace(/^(a|an|the) /, "");
+      function levenshtein(a, b) {
+        const dp = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+        for (let j = 1; j <= b.length; j++) dp[0][j] = j;
+        for (let i = 1; i <= a.length; i++)
+          for (let j = 1; j <= b.length; j++)
+            dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+        return dp[a.length][b.length];
+      }
+      function textMatches(input, accept) {
+        const v = normalize(input);
+        if (!v) return false;
+        return accept.some((a) => {
+          const t = normalize(a);
+          if (v === t || v.replace(/ /g, "") === t.replace(/ /g, "")) return true;
+          const tol = t.length >= 9 ? 2 : t.length >= 5 ? 1 : 0;
+          return tol > 0 && levenshtein(v, t) <= tol;
+        });
+      }
+
+      /* ---------------- Setup UI ---------------- */
+      function renderSetup() {
+        const list = $("player-setup-list");
+        list.innerHTML = "";
+        for (let i = 0; i < playerCount; i++) {
+          const c = configs[i];
+          const row = document.createElement("div");
+          row.className = "player-setup-row";
+          row.innerHTML = `<span class="shield" style="background:${COLORS[i]}">P${i + 1}</span>`;
+          const inp = document.createElement("input");
+          inp.className = "input"; inp.maxLength = 16; inp.value = c.name; inp.placeholder = `Player ${i + 1}`;
+          inp.oninput = (e) => { c.name = e.target.value; };
+          const sel = document.createElement("select");
+          sel.className = "select-input";
+          sel.innerHTML = `<option value="human">Human</option><option value="bot">AI Bot</option>`;
+          sel.value = c.isBot ? "bot" : "human";
+          sel.onchange = (e) => {
+            c.isBot = e.target.value === "bot";
+            if (c.isBot && c.name.startsWith("Player ")) { c.name = BOT_NAMES[i]; inp.value = c.name; }
+            else if (!c.isBot && BOT_NAMES.includes(c.name)) { c.name = `Player ${i + 1}`; inp.value = c.name; }
+          };
+          row.appendChild(inp);
+          row.appendChild(sel);
+          list.appendChild(row);
+        }
+      }
+
+      document.querySelectorAll("#count-grid .count-btn").forEach((b) => {
+        b.onclick = () => {
+          playerCount = Math.min(5, Math.max(1, Number(b.dataset.n)));
+          document.querySelectorAll("#count-grid .count-btn").forEach((x) => x.classList.toggle("selected", Number(x.dataset.n) === playerCount));
+          renderSetup();
+        };
+      });
+      renderSetup();
+
+      $("btn-sound").onclick = () => { sound = !sound; $("btn-sound").textContent = sound ? "🔊" : "🔇"; };
+      $("btn-menu").onclick = () => { clearInterval(qTimerId); $("screen-game").classList.add("hidden"); $("screen-home").classList.remove("hidden"); };
+      $("btn-exit").onclick = () => { $("overlay-over").classList.add("hidden"); $("screen-game").classList.add("hidden"); $("screen-home").classList.remove("hidden"); };
+      $("btn-again").onclick = () => { $("overlay-over").classList.add("hidden"); startGame(); };
+      $("btn-start").onclick = startGame;
+
+      /* ---------------- Map Init ---------------- */
+      const mapEl = $("map");
+      STATES.forEach((s) => {
+        const b = document.createElement("button");
+        b.className = "tile"; b.id = "tile-" + s.id;
+        b.style.gridColumn = s.col + 1; b.style.gridRow = s.row + 1;
+        b.setAttribute("aria-label", s.name);
+        b.innerHTML = `<span class="t-castle"></span><span class="t-abbr">${s.id}</span><span class="t-val"></span>`;
+        b.onclick = () => onTileClick(s.id);
+        b.onmouseenter = () => showInfo(s.id);
+        mapEl.appendChild(b);
+      });
+
+      function showInfo(sid) {
+        if (!G) return;
+        const s = BY_ID[sid];
+        const owner = G.players.find((p) => p.id === G.owners[sid]);
+        const isCastle = G.players.some((p) => p.castle === sid);
+        $("state-info").innerHTML = `<b>${esc(s.name)}</b> (${sid}) · ${owner ? `<span style="color:${owner.color};font-weight:800">${esc(owner.name)}</span>` : "free"}`
+          + `${G.values[sid] ? ` · ${G.values[sid]} pts` : ""}${isCastle ? " · 🏰 castle" : ""} · borders: ${s.n.join(", ")}`;
+      }
+
+      /* ---------------- Game State & Rendering ---------------- */
+      const ownedBy = (pid) => STATES.filter((s) => G.owners[s.id] === pid).map((s) => s.id);
+      const freeStates = () => STATES.filter((s) => !G.owners[s.id]).map((s) => s.id);
+      const alivePlayers = () => G.players.filter((p) => p.alive);
+      const scoreOf = (pid) => ownedBy(pid).reduce((sum, sid) => sum + (G.values[sid] || 0), 0);
+      function log(text, color) { G.log.push({ text, color }); if (G.log.length > 40) G.log.shift(); }
+
+      function startGame() {
+        const players = [];
+        for (let i = 0; i < playerCount; i++) {
+          players.push({
+            id: "p" + (i + 1),
+            name: (configs[i].name || "").trim() || `Player ${i + 1}`,
+            color: COLORS[i],
+            isBot: configs[i].isBot,
+            castle: null, towers: 3, alive: true,
+            stats: { answered: 0, correct: 0, fastest: 0, totalTime: 0 }
+          });
+        }
+        G = {
+          players,
+          owners: {}, values: {},
+          deck: shuffle(QUESTIONS).map((q) => {
+            if (q.type === "choice") {
+              const idx = shuffle([0, 1, 2, 3]);
+              return { ...q, options: idx.map((i) => q.options[i]), answer: idx.indexOf(q.answer) };
+            }
+            return { ...q };
+          }),
+          deckIdx: 0, phase: "CASTLES", log: [],
+          turn: null, castleOrder: shuffle(players.map((p) => p.id)), castleIdx: 0,
+          expansionQ: 0, pickQueue: [], battle: null
+        };
+        $("screen-home").classList.add("hidden");
+        $("screen-game").classList.remove("hidden");
+        log(`Campaign started with ${players.length} leaders for 50 U.S. states!`);
+        promptCastle();
+      }
+
+      function renderAll(activePid = null) {
+        const names = { CASTLES: "Castles", EXPANSION: "Expansion", BATTLE: "Battles", GAMEOVER: "Finished" };
+        $("phase-pill").textContent = names[G.phase];
+        $("deck-counter").textContent = `Q ${G.deckIdx}/${G.deck.length}`;
+        const free = freeStates().length;
+        $("phase-sub").textContent = G.phase === "CASTLES" ? "Place your castle" : G.phase === "EXPANSION" ? `Round ${G.expansionQ} · ${free} free` : G.phase === "BATTLE" && G.battle ? `Round ${G.battle.round}/${G.battle.maxRounds}` : "";
+
+        $("players-bar").innerHTML = G.players.map((p) => {
+          const tw = "♜".repeat(Math.max(0, p.towers)) + "<span style='opacity:.25'>" + "♜".repeat(Math.max(0, 3 - p.towers)) + "</span>";
+          return `<div class="pcard ${p.id === activePid ? "active" : ""} ${!p.alive ? "dead" : ""}">
+            <span class="shield" style="background:${p.color}">${esc(p.name.charAt(0).toUpperCase())}</span>
+            <div class="pc-body">
+              <div class="pc-name">${esc(p.name)}${p.isBot ? " 🤖" : ""}</div>
+              <div class="pc-meta"><span class="pc-towers" style="color:${p.color}">${p.alive ? tw : "fallen"}</span><span>${ownedBy(p.id).length} st.</span></div>
+            </div>
+            <div class="pc-score">${scoreOf(p.id)}</div>
+          </div>`;
+        }).join("");
+
+        const targets = G.turn && G.turn.targets;
+        const humanTurn = G.turn && !G.players.find((p) => p.id === G.turn.pid)?.isBot;
+        STATES.forEach((s) => {
+          const el = $("tile-" + s.id);
+          const owner = G.players.find((p) => p.id === G.owners[s.id]);
+          const cp = G.players.find((p) => p.castle === s.id);
+          el.style.background = owner ? owner.color : "";
+          el.classList.toggle("owned", !!owner);
+          el.classList.toggle("castle", !!cp);
+          el.classList.toggle("target", !!(targets && targets.includes(s.id)));
+          el.classList.toggle("dim", !!(humanTurn && targets && !targets.includes(s.id)));
+          el.classList.toggle("selected", selected === s.id);
+          el.querySelector(".t-castle").innerHTML = cp ? (cp.alive ? "♜".repeat(cp.towers) : "✝") : "";
+          el.querySelector(".t-val").textContent = G.values[s.id] || "";
+        });
+
+        $("log").innerHTML = G.log.slice().reverse().map((l) => `<li style="border-left-color:${l.color || "#d4a017"}">${esc(l.text)}</li>`).join("");
+      }
+
+      /* ---------------- Phase 1: Castles ---------------- */
+      function validCastleTargets() {
+        const free = freeStates();
+        const spaced = free.filter((sid) => !BY_ID[sid].n.some((nb) => G.owners[nb]));
+        return spaced.length ? spaced : free;
+      }
+
+      function promptCastle() {
+        if (G.castleIdx >= G.castleOrder.length) {
+          G.turn = null;
+          log("All castles are built. Expansion begins!");
+          renderAll();
+          setTimeout(startExpansion, 800);
+          return;
+        }
+        const pid = G.castleOrder[G.castleIdx];
+        const p = G.players.find((x) => x.id === pid);
+        const targets = validCastleTargets();
+        G.turn = { kind: "castle", pid, targets };
+        $("action-text").textContent = p.isBot ? `🏰 ${p.name} is building a castle…` : `🏰 ${p.name}'s turn: build your castle on a glowing state`;
+        $("action-text").classList.toggle("mine", !p.isBot);
+        renderAll(pid);
+        if (p.isBot) setTimeout(() => placeCastle(pid, pick(targets)), 600);
+      }
+
+      function placeCastle(pid, sid) {
+        G.owners[sid] = pid;
+        G.values[sid] = CASTLE_VALUE;
+        const p = G.players.find((x) => x.id === pid);
+        p.castle = sid;
+        beep([440, 587], 0.08);
+        log(`${p.name} built a castle in ${BY_ID[sid].name}.`, p.color);
+        G.castleIdx++;
+        G.turn = null;
+        promptCastle();
+      }
+
+      /* ---------------- Phase 2: Expansion ---------------- */
+      function startExpansion() {
+        G.phase = "EXPANSION";
+        G.expansionQ = 0;
+        nextExpansionQuestion();
+      }
+
+      function nextExpansionQuestion() {
+        const free = freeStates();
+        if (free.length === 0) return startBattle();
+        if (G.expansionQ >= MAX_EXPANSION_Q || (G.deck.length - G.deckIdx) <= Math.max(1, alivePlayers().length) * 2) {
+          autoFill();
+          return startBattle();
+        }
+        G.expansionQ++;
+        askQuestion(alivePlayers().map((p) => p.id), "expansion", (ranking) => {
+          const winners = ranking.filter((r) => r.correct);
+          let rem = freeStates().length;
+          G.pickQueue = [];
+          winners.forEach((r, i) => {
+            const n = Math.min(EXPANSION_PICKS[i] || 1, rem);
+            if (n > 0) { G.pickQueue.push({ pid: r.pid, picks: n }); rem -= n; }
+          });
+          return G.pickQueue.length
+            ? G.pickQueue.map((q) => `${G.players.find((x) => x.id === q.pid).name} +${q.picks}`).join(" · ")
+            : "Nobody answered correctly — no states claimed.";
+        }, processPickQueue);
+      }
+
+      function processPickQueue() {
+        if (!freeStates().length || !G.pickQueue.length) {
+          G.turn = null;
+          renderAll();
+          setTimeout(nextExpansionQuestion, 400);
+          return;
+        }
+        const head = G.pickQueue[0];
+        const p = G.players.find((x) => x.id === head.pid);
+        const free = freeStates();
+        const mine = ownedBy(head.pid);
+        const adj = free.filter((sid) => BY_ID[sid].n.some((nb) => mine.includes(nb)));
+        const targets = adj.length ? adj : free;
+        G.turn = { kind: "pick", pid: head.pid, targets };
+        $("action-text").textContent = p.isBot ? `🚩 ${p.name} is claiming ${head.picks} state(s)…` : `🚩 ${p.name} won! Claim ${head.picks} state${head.picks > 1 ? "s" : ""}`;
+        $("action-text").classList.toggle("mine", !p.isBot);
+        renderAll(head.pid);
+        if (p.isBot) {
+          const scored = targets.map((sid) => ({ sid, s: BY_ID[sid].n.filter((nb) => !G.owners[nb]).length + Math.random() })).sort((a, b) => b.s - a.s);
+          setTimeout(() => claimState(head.pid, scored[0].sid), 500);
+        }
+      }
+
+      function claimState(pid, sid) {
+        G.owners[sid] = pid;
+        G.values[sid] = STATE_VALUE;
+        const p = G.players.find((x) => x.id === pid);
+        beep([440, 587], 0.08);
+        log(`${p.name} claimed ${BY_ID[sid].name}.`, p.color);
+        G.pickQueue[0].picks--;
+        if (G.pickQueue[0].picks <= 0) G.pickQueue.shift();
+        G.turn = null;
+        processPickQueue();
+      }
+
+      function autoFill() {
+        let free = freeStates();
+        if (!free.length) return;
+        log(`Remaining ${free.length} states split among neighbours.`);
+        let guard = 0;
+        while (free.length && guard++ < 200) {
+          for (const sid of shuffle(free)) {
+            const nbOwners = BY_ID[sid].n.map((nb) => G.owners[nb]).filter(Boolean);
+            const cands = nbOwners.length ? [...new Set(nbOwners)] : alivePlayers().map((p) => p.id);
+            cands.sort((a, b) => ownedBy(a).length - ownedBy(b).length);
+            G.owners[sid] = cands[0];
+            G.values[sid] = STATE_VALUE;
+          }
+          free = freeStates();
+        }
+      }
+
+      /* ---------------- Phase 3: Battles ---------------- */
+      function battleOrder() {
+        return alivePlayers().map((p) => p.id).sort((a, b) => scoreOf(a) - scoreOf(b));
+      }
+
+      function startBattle() {
+        G.phase = "BATTLE";
+        const rounds = Math.max(1, Math.min(MAX_BATTLE_ROUNDS, Math.floor((G.deck.length - G.deckIdx) / Math.max(1, alivePlayers().length))));
+        G.battle = { round: 1, maxRounds: rounds, turnIdx: 0, order: battleOrder() };
+        log(`Battle phase: ${rounds} rounds. Weakest leader attacks first!`);
+        renderAll();
+        setTimeout(nextAttack, 700);
+      }
+
+      function nextAttack() {
+        const b = G.battle;
+        if (alivePlayers().length <= 1 || b.round > b.maxRounds || G.deckIdx >= G.deck.length) return endGame();
+        if (b.turnIdx >= b.order.length) { b.round++; b.turnIdx = 0; b.order = battleOrder(); return nextAttack(); }
+        const pid = b.order[b.turnIdx];
+        const p = G.players.find((x) => x.id === pid);
+        const targets = p.alive ? STATES.filter((s) => G.owners[s.id] && G.owners[s.id] !== pid && G.players.find((x) => x.id === G.owners[s.id]).alive && s.n.some((nb) => G.owners[nb] === pid)).map((s) => s.id) : [];
+        if (!targets.length) { b.turnIdx++; return nextAttack(); }
+        G.turn = { kind: "attack", pid, targets };
+        $("action-text").textContent = p.isBot ? `⚔ ${p.name} is choosing a target…` : `⚔ ${p.name}'s turn: choose an enemy state to attack`;
+        $("action-text").classList.toggle("mine", !p.isBot);
+        renderAll(pid);
+        if (p.isBot) setTimeout(() => launchAttack(pid, pick(targets)), 700);
+      }
+
+      function launchAttack(pid, sid) {
+        const defId = G.owners[sid];
+        const A = G.players.find((x) => x.id === pid);
+        const D = G.players.find((x) => x.id === defId);
+        const isCastle = D.castle === sid;
+        G.turn = null;
+        log(`${A.name} attacks ${D.name}${isCastle ? "'s CASTLE" : ""} in ${BY_ID[sid].name}!`, A.color);
+        askQuestion([pid, defId], `${A.name} ⚔ ${D.name}`, (ranking) => {
+          const ra = ranking.find((r) => r.pid === pid), rd = ranking.find((r) => r.pid === defId);
+          const wins = ra.correct && (!rd.correct || ra.time < rd.time);
+          if (!wins) {
+            G.values[sid] = (G.values[sid] || 0) + DEFENSE_BONUS;
+            log(`${D.name} defended ${BY_ID[sid].name}.`, D.color);
+            return `🛡 ${D.name} defended ${BY_ID[sid].name}!`;
+          }
+          if (isCastle) {
+            D.towers--;
+            if (D.towers <= 0) {
+              D.alive = false;
+              ownedBy(defId).forEach((s) => { G.owners[s] = pid; });
+              log(`👑 ${D.name}'s castle fell! ${A.name} takes the empire.`, A.color);
+              return `👑 ${D.name}'s castle fell! ${A.name} takes all states!`;
+            }
+            log(`💥 ${A.name} damaged ${D.name}'s castle (${D.towers} left).`, A.color);
+            return `💥 Tower destroyed! ${D.name} has ${D.towers} tower(s) left.`;
+          }
+          G.owners[sid] = pid;
+          log(`⚔ ${A.name} captured ${BY_ID[sid].name}!`, A.color);
+          return `⚔ ${A.name} captured ${BY_ID[sid].name}!`;
+        }, () => { G.battle.turnIdx++; nextAttack(); });
+      }
+
+      /* ---------------- Map Clicks ---------------- */
+      function onTileClick(sid) {
+        showInfo(sid);
+        if (!G || !G.turn || !G.turn.targets || !G.turn.targets.includes(sid)) return;
+        const p = G.players.find((x) => x.id === G.turn.pid);
+        if (p.isBot) return;
+        if (coarse && selected !== sid) {
+          selected = sid;
+          const verb = G.turn.kind === "castle" ? "Build castle in" : G.turn.kind === "attack" ? "Attack" : "Claim";
+          $("confirm-text").textContent = `${verb} ${BY_ID[sid].name}?`;
+          $("confirm-bar").classList.remove("hidden");
+          renderAll(p.id);
+          return;
+        }
+        sendSelect(sid);
+      }
+      $("btn-confirm").onclick = () => { if (selected) sendSelect(selected); };
+      function sendSelect(sid) {
+        selected = null;
+        $("confirm-bar").classList.add("hidden");
+        const k = G.turn.kind, pid = G.turn.pid;
+        if (k === "castle") placeCastle(pid, sid);
+        else if (k === "pick") claimState(pid, sid);
+        else if (k === "attack") launchAttack(pid, sid);
+      }
+
+      /* ---------------- Question Engine ---------------- */
+      let QCTX = null;
+      function askQuestion(participants, ctxLabel, applyFn, nextFn) {
+        if (G.deckIdx >= G.deck.length) {
+          if (G.phase === "EXPANSION") { autoFill(); return startBattle(); }
+          return endGame();
+        }
+        const q = G.deck[G.deckIdx++];
+        const answers = {};
+        participants.forEach((pid) => {
+          const p = G.players.find((x) => x.id === pid);
+          if (!p.isBot) return;
+          const ok = Math.random() < (q.type === "choice" ? 0.62 : 0.5);
+          const t = +(q.type === "choice" ? 3 + Math.random() * 11 : 6 + Math.random() * 16).toFixed(2);
+          answers[pid] = { correct: ok, time: t, display: q.type === "choice" ? (ok ? q.options[q.answer] : q.options.find((_, i) => i !== q.answer)) : (ok ? q.display : "no idea") };
+        });
+
+        QCTX = { q, ctxLabel, participants, humans: participants.filter((id) => !G.players.find((p) => p.id === id).isBot), answers, applyFn, nextFn };
+        promptNextHuman();
+      }
+
+      function promptNextHuman() {
+        if (!QCTX.humans.length) return showReveal();
+        const pid = QCTX.humans.shift();
+        const p = G.players.find((x) => x.id === pid);
+        QCTX.activePid = pid;
+        const totalHumans = QCTX.participants.filter((id) => !G.players.find((x) => x.id === id).isBot).length;
+        if (totalHumans > 1) {
+          $("handoff-title").textContent = `Pass device to ${p.name}`;
+          $("overlay-handoff").classList.remove("hidden");
+        } else {
+          showQuestionFor(p);
+        }
+      }
+
+      $("btn-handoff-ready").onclick = () => {
+        $("overlay-handoff").classList.add("hidden");
+        showQuestionFor(G.players.find((p) => p.id === QCTX.activePid));
+      };
+
+      function showQuestionFor(p) {
+        const q = QCTX.q;
+        $("overlay-question").classList.remove("hidden");
+        $("q-category").textContent = q.category;
+        $("q-context").textContent = `${p.name} · ${QCTX.ctxLabel === "expansion" ? "Expansion" : QCTX.ctxLabel}`;
+        $("q-text").textContent = q.q;
+        const opts = $("q-options");
+        opts.innerHTML = "";
+        $("q-text-form").classList.add("hidden");
+
+        if (q.type === "choice") {
+          q.options.forEach((o, i) => {
+            const b = document.createElement("button");
+            b.className = "q-opt";
+            b.innerHTML = `<span class="k">${"ABCD"[i]}</span><span>${esc(o)}</span>`;
+            b.onclick = () => recordHumanAnswer(i === q.answer, o);
+            opts.appendChild(b);
+          });
+        } else {
+          $("q-text-form").classList.remove("hidden");
+          $("q-text-input").value = "";
+          setTimeout(() => $("q-text-input").focus(), 50);
+        }
+
+        qDuration = q.type === "choice" ? 20000 : 30000;
+        qStart = performance.now();
+        qDeadline = qStart + qDuration;
+        clearInterval(qTimerId);
+        qTimerId = setInterval(() => {
+          const left = Math.max(0, qDeadline - performance.now());
+          $("q-timer").textContent = Math.ceil(left / 1000);
+          $("q-timer").classList.toggle("low", left < 5000);
+          $("q-timebar-fill").style.width = (left / qDuration) * 100 + "%";
+          if (left <= 0) { clearInterval(qTimerId); recordHumanAnswer(false, null); }
+        }, 80);
+      }
+
+      function recordHumanAnswer(correct, display) {
+        clearInterval(qTimerId);
+        const time = +((performance.now() - qStart) / 1000).toFixed(2);
+        QCTX.answers[QCTX.activePid] = { correct, time, display };
+        $("overlay-question").classList.add("hidden");
+        promptNextHuman();
+      }
+
+      $("q-text-form").onsubmit = (e) => {
+        e.preventDefault();
+        const v = $("q-text-input").value.trim();
+        if (!v) return;
+        recordHumanAnswer(textMatches(v, QCTX.q.accept), v);
+      };
+
+      function showReveal() {
+        const q = QCTX.q;
+        const ranking = QCTX.participants.map((pid) => ({ pid, ...QCTX.answers[pid] }))
+          .sort((a, b) => (a.correct !== b.correct ? (a.correct ? -1 : 1) : (a.time ?? 999) - (b.time ?? 999)));
+
+        ranking.forEach((r, i) => {
+          const p = G.players.find((x) => x.id === r.pid);
+          p.stats.answered++;
+          if (r.correct) { p.stats.correct++; p.stats.totalTime += r.time; if (i === 0) p.stats.fastest++; }
+        });
+
+        const outcome = QCTX.applyFn(ranking);
+        $("r-category").textContent = q.category;
+        $("r-question").textContent = q.q;
+        $("r-correct").textContent = q.type === "choice" ? q.options[q.answer] : q.display;
+        $("r-ranking").innerHTML = ranking.map((x, i) => {
+          const p = G.players.find((z) => z.id === x.pid);
+          return `<li class="${x.correct ? "ok" : "bad"}">
+            <span class="rk">${x.correct ? i + 1 + "." : "✗"}</span>
+            <span class="nm"><span style="color:${p.color}">●</span> ${esc(p.name)}<span class="ans">${x.display != null ? esc(x.display) : "no answer"}</span></span>
+            <span class="tm">${x.time != null ? x.time.toFixed(2) + "s" : "—"}</span>
+          </li>`;
+        }).join("");
+        $("r-outcome").textContent = outcome;
+        $("overlay-reveal").classList.remove("hidden");
+        renderAll();
+      }
+
+      $("btn-reveal-next").onclick = () => {
+        $("overlay-reveal").classList.add("hidden");
+        QCTX.nextFn();
+      };
+
+      function endGame() {
+        G.phase = "GAMEOVER";
+        renderAll();
+        beep([523, 659, 784, 1046], 0.13);
+        const standings = G.players.slice().sort((a, b) => scoreOf(b.id) - scoreOf(a.id) || b.stats.correct - a.stats.correct);
+        $("over-title").textContent = `${standings[0].name} conquered America!`;
+        $("over-list").innerHTML = standings.map((p, i) => {
+          const acc = p.stats.answered ? Math.round((p.stats.correct / p.stats.answered) * 100) : 0;
+          const avg = p.stats.correct ? ` · avg ${(p.stats.totalTime / p.stats.correct).toFixed(2)}s` : "";
+          return `<li class="${i === 0 ? "win" : ""}">
+            <b>${i === 0 ? "🥇" : i === 1 ? "🥈" : i === 2 ? "🥉" : i + 1 + "."}</b>
+            <span class="shield" style="background:${p.color}">${esc(p.name.charAt(0).toUpperCase())}</span>
+            <div class="ol-body">
+              <div class="ol-name">${esc(p.name)}${p.alive ? "" : " · fallen"}</div>
+              <div class="ol-stats">${ownedBy(p.id).length} states · ${p.stats.correct}/${p.stats.answered} correct (${acc}%) · ${p.stats.fastest}× fastest${avg}</div>
+            </div>
+            <div class="ol-score">${scoreOf(p.id)}</div>
+          </li>`;
+        }).join("");
+        $("overlay-over").classList.remove("hidden");
+      }
+    })();
+  </script>
+</body>
+</html>
