@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b1f3a" />
+  <title>USA Conquest — Honfoglaló-style Quiz Battle</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- ============================== HOME ============================== -->
+  <section id="screen-home" class="screen">
+    <div class="home-card">
+      <div class="crest" aria-hidden="true">★</div>
+      <h1 class="brand">USA Conquest</h1>
+      <p class="tagline">A Honfoglaló-style battle for the 50 states · 1–5 players · every player on their own device</p>
+
+      <label class="field-label" for="input-name">Your name</label>
+      <input id="input-name" class="input" maxlength="16" placeholder="e.g. Alex" autocomplete="nickname" />
+
+      <button id="btn-create" class="btn btn-primary">Create a new room</button>
+
+      <div class="divider"><span>or join with a code</span></div>
+
+      <div class="join-row">
+        <input id="input-code" class="input code-input" maxlength="5" placeholder="CODE" autocapitalize="characters" />
+        <button id="btn-join" class="btn btn-navy">Join</button>
+      </div>
+
+      <details class="rules">
+        <summary>How to play</summary>
+        <ol>
+          <li><b>Castles</b> — each leader places a 3-tower castle on a free state.</li>
+          <li><b>Expansion</b> — everyone answers the same question at once. Correct answers ranked by speed pick <b>3 / 2 / 1</b> neighbouring states.</li>
+          <li><b>Battles</b> — attack a neighbouring enemy state. Attacker and defender answer; the correct <b>and faster</b> answer wins. A castle falls after 3 hits and the attacker takes the whole empire.</li>
+        </ol>
+        <p>Questions are 4-option or typed. Answers are locked and saved the moment you submit.</p>
+      </details>
+    </div>
+  </section>
+
+  <!-- ============================== LOBBY ============================== -->
+  <section id="screen-lobby" class="screen hidden">
+    <div class="lobby-card">
+      <p class="eyebrow">War Room</p>
+      <h2>Room code</h2>
+      <div class="room-code" id="lobby-code">-----</div>
+      <div class="lobby-share">
+        <button id="btn-copy-link" class="btn btn-ghost">🔗 Copy invite link</button>
+      </div>
+
+      <h3 class="section-title">Leaders <span id="lobby-count">0/5</span></h3>
+      <ul id="lobby-players" class="lobby-players"></ul>
+
+      <div id="lobby-host-actions" class="lobby-actions">
+        <button id="btn-add-bot" class="btn btn-ghost">🤖 Add bot</button>
+        <button id="btn-start" class="btn btn-primary">⚔ Start campaign</button>
+      </div>
+      <p id="lobby-wait" class="muted center hidden">Waiting for the host to start the campaign…</p>
+      <button id="btn-leave" class="btn btn-link">Leave room</button>
+    </div>
+  </section>
+
+  <!-- ============================== GAME ============================== -->
+  <section id="screen-game" class="screen hidden">
+    <header class="topbar">
+      <div class="topbar-brand"><span class="star">★</span> USA Conquest</div>
+      <div class="topbar-phase">
+        <span id="phase-pill" class="phase-pill">Castles</span>
+        <span id="phase-sub" class="phase-sub"></span>
+      </div>
+      <div class="topbar-right">
+        <span id="deck-counter" class="deck-counter">Q 0/0</span>
+        <button id="btn-sound" class="icon-btn" aria-label="Toggle sound">🔊</button>
+      </div>
+    </header>
+
+    <div id="players-bar" class="players-bar"></div>
+
+    <div class="game-layout">
+      <main class="map-card">
+        <div id="action-bar" class="action-bar">
+          <div id="action-text" class="action-text">Loading…</div>
+          <div class="action-timer"><div id="action-timer-fill"></div></div>
+        </div>
+        <div id="map" class="map" role="grid" aria-label="Map of the 50 U.S. states"></div>
+        <div id="confirm-bar" class="confirm-bar hidden">
+          <span id="confirm-text"></span>
+          <button id="btn-confirm" class="btn btn-primary btn-sm">Confirm</button>
+        </div>
+        <div id="state-info" class="state-info">Tap a state to inspect it.</div>
+      </main>
+
+      <aside class="side-card">
+        <h3 class="side-title">Campaign log</h3>
+        <ul id="log" class="log"></ul>
+      </aside>
+    </div>
+  </section>
+
+  <!-- ============================== QUESTION OVERLAY ============================== -->
+  <div id="overlay-question" class="overlay hidden">
+    <div class="q-card">
+      <div class="q-head">
+        <span id="q-category" class="chip"></span>
+        <span id="q-context" class="q-context"></span>
+        <span id="q-timer" class="q-timer">20</span>
+      </div>
+      <div class="q-timebar"><div id="q-timebar-fill"></div></div>
+      <h2 id="q-text" class="q-text"></h2>
+
+      <div id="q-options" class="q-options"></div>
+
+      <form id="q-text-form" class="q-text-form hidden" autocomplete="off">
+        <input id="q-text-input" class="input" maxlength="60" placeholder="Type your answer…" autocomplete="off" autocapitalize="off" spellcheck="false" />
+        <button type="submit" class="btn btn-primary">Submit</button>
+      </form>
+
+      <div id="q-saved" class="q-saved hidden"></div>
+      <div id="q-progress" class="q-progress"></div>
+    </div>
+  </div>
+
+  <!-- ============================== REVEAL OVERLAY ============================== -->
+  <div id="overlay-reveal" class="overlay hidden">
+    <div class="q-card">
+      <div class="q-head">
+        <span id="r-category" class="chip"></span>
+        <span class="q-context">Results</span>
+      </div>
+      <p id="r-question" class="r-question"></p>
+      <div class="r-answer">Correct answer: <b id="r-correct"></b></div>
+      <ol id="r-ranking" class="r-ranking"></ol>
+      <div id="r-outcome" class="r-outcome"></div>
+      <div class="q-timebar"><div id="r-timebar-fill"></div></div>
+    </div>
+  </div>
+
+  <!-- ============================== GAME OVER OVERLAY ============================== -->
+  <div id="overlay-over" class="overlay hidden">
+    <div class="q-card over-card">
+      <div class="crest big" aria-hidden="true">🏆</div>
+      <h2 id="over-title">Campaign complete</h2>
+      <ol id="over-list" class="over-list"></ol>
+      <button id="btn-again" class="btn btn-primary">Play again (same room)</button>
+      <p id="over-wait" class="muted center hidden">Waiting for the host to start a new match…</p>
+      <button id="btn-exit" class="btn btn-link">Exit to menu</button>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="states.js"></script>
+  <script src="client.js"></script>
+</body>
+</html>
